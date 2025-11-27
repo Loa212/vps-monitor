@@ -1,7 +1,7 @@
 import os from "node:os";
 import { env } from "./env";
 
-const HOST_PROC_ROOT = "/host_proc";
+const HOST_PROC_ROOT = process.env.HOST_PROC_ROOT ?? "/host_proc";
 const CONTAINER_PROC_ROOT = "/proc";
 const ALERT_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -13,6 +13,16 @@ type Metrics = {
 };
 
 const serviceCores = os.availableParallelism?.() ?? os.cpus().length;
+let hostProcFallbackLogged = false;
+
+function logHostFallback(error: unknown) {
+  if (hostProcFallbackLogged) return;
+  hostProcFallbackLogged = true;
+  console.warn(
+    `[monitor] host /proc not accessible at ${HOST_PROC_ROOT}, falling back to container /proc. Mount /proc -> ${HOST_PROC_ROOT} to track host metrics.`,
+    error,
+  );
+}
 let lastAlertTime = 0;
 let running = true;
 
@@ -84,16 +94,34 @@ async function detectHostCores(): Promise<number> {
       return cores;
     }
   } catch (error) {
-    console.warn(`[monitor] Unable to parse host cpuinfo: ${error}`);
+    logHostFallback(error);
   }
 
   return serviceCores;
 }
 
+async function readHostLoadAverage(): Promise<number> {
+  try {
+    return await readLoadAverage(HOST_PROC_ROOT);
+  } catch (error) {
+    logHostFallback(error);
+    return await readLoadAverage(CONTAINER_PROC_ROOT);
+  }
+}
+
+async function readHostMemUsage(): Promise<number> {
+  try {
+    return await readMemUsage(HOST_PROC_ROOT);
+  } catch (error) {
+    logHostFallback(error);
+    return await readMemUsage(CONTAINER_PROC_ROOT);
+  }
+}
+
 async function collectMetrics(): Promise<Metrics> {
   const [hostLoad, hostMem, serviceLoad, serviceMem] = await Promise.all([
-    readLoadAverage(HOST_PROC_ROOT),
-    readMemUsage(HOST_PROC_ROOT),
+    readHostLoadAverage(),
+    readHostMemUsage(),
     readLoadAverage(CONTAINER_PROC_ROOT),
     readMemUsage(CONTAINER_PROC_ROOT),
   ]);

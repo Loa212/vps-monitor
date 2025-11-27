@@ -13,6 +13,7 @@ TG_CHAT=123456789
 LOAD_THRESHOLD=0.9
 MEM_THRESHOLD=0.9
 INTERVAL_MS=60000
+HOST_PROC_ROOT=/host_proc  # change if you mount the host /proc elsewhere
 ```
 
 ### Telegram setup
